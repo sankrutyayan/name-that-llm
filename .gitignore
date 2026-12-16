@@ -1,0 +1,7 @@
+data/
+models/
+*.parquet
+*.csv
+__pycache__/
+.env
+.venv/
