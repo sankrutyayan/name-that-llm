@@ -10,7 +10,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
 DATA_DIR = Path("data")
-SUBMISSION_PATH = Path("submission.csv")
+SUBMISSION_PATH = Path("submission.parquet")
 SEED = 42
 
 
@@ -52,7 +52,7 @@ def extract_stylometric_features(texts: pd.Series) -> np.ndarray:
 def main() -> None:
     train_df = pd.read_csv(DATA_DIR / "train.csv")
     test_df = pd.read_csv(DATA_DIR / "test.csv")
-    sub_df = pd.read_csv(DATA_DIR / "sample_submission.csv")
+    sub_df = pd.read_parquet(DATA_DIR / "sample_submission.parquet")
 
     id_col = sub_df.columns[0]
     target_cols = list(sub_df.columns[1:])
@@ -120,7 +120,7 @@ def main() -> None:
     else:
         sub_df[target_cols] = test_preds
 
-    sub_df.to_csv(SUBMISSION_PATH, index=False)
+    sub_df.to_parquet(SUBMISSION_PATH, index=False)
     print(f"Saved submission to {SUBMISSION_PATH} ({sub_df.shape})")
 
 
