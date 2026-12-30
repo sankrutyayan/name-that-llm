@@ -5,8 +5,8 @@ import pandas as pd
 from scipy.sparse import csr_matrix, hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import log_loss
-from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import log_loss, balanced_accuracy_score
+from sklearn.model_selection import StratifiedKFold, StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 
 DATA_DIR = Path("data")
@@ -93,16 +93,16 @@ def main() -> None:
     X_train_char = char_vec.fit_transform(train_df[text_col].fillna(""))
     X_test_char = char_vec.transform(test_df[text_col].fillna(""))
 
-    X_train = hstack([X_train_word, X_train_char, X_train_style]).tocsr()
-    X_test = hstack([X_test_word, X_test_char, X_test_style]).tocsr()
+    X_train = hstack([X_train_word, X_train_char, X_train_style * 0.1]).tocsr()
+    X_test = hstack([X_test_word, X_test_char, X_test_style * 0.1]).tocsr()
 
     # 3. 5-Fold Stratified Cross-Validation
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    skf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
     oof_preds = np.zeros((len(train_df), len(classes)), dtype=np.float64)
     test_preds = np.zeros((len(test_df), len(classes)), dtype=np.float64)
 
-    for fold, (tr_idx, va_idx) in enumerate(skf.split(X_train, y_idx), 1):
-        clf = LogisticRegression(C=2.0, max_iter=1000)
+    for fold, (tr_idx, va_idx) in enumerate(skf.split(X_train, y_idx, groups = train_df["prompt_id"]), 1):
+        clf = LogisticRegression(C = 0.3, max_iter=3000, class_weight = "balanced")
         clf.fit(X_train[tr_idx], y_idx[tr_idx])
 
         oof_preds[va_idx] = clf.predict_proba(X_train[va_idx])
@@ -113,15 +113,24 @@ def main() -> None:
 
     cv_loss = log_loss(y_idx, oof_preds)
     print(f"\n>>> Overall 5-Fold OOF Log-Loss: {cv_loss:.5f}")
+    print("Balanced accuracy:", balanced_accuracy_score(y_idx, oof_preds.argmax(axis=1)))
+
+    # for w in [0, 0.1, 1]:  # style feature weight
+    #     X = hstack([X_train_word, X_train_char, X_train_style * w]).tocsr()
+    #     for C in [0.3, 1, 2]:
+    #         pred = np.zeros(len(y_idx), dtype=int)
+    #         for tr, va in skf.split(X, y_idx, groups=train_df["prompt_id"]):
+    #             clf = LogisticRegression(C=C, max_iter=3000, class_weight="balanced")
+    #             pred[va] = clf.fit(X[tr], y_idx[tr]).predict(X[va])
+    #         print(w, C, round(balanced_accuracy_score(y_idx, pred), 4))
 
     # 4. Save submission
-    if len(target_cols) == 1:
-        sub_df[target_cols[0]] = classes[np.argmax(test_preds, axis=1)]
-    else:
-        sub_df[target_cols] = test_preds
-
-    sub_df.to_parquet(SUBMISSION_PATH, index=False)
-    print(f"Saved submission to {SUBMISSION_PATH} ({sub_df.shape})")
+    submission = pd.DataFrame({
+        id_col: test_df[id_col],
+        "model": classes[test_preds.argmax(axis=1)],
+    })
+    submission.to_parquet(SUBMISSION_PATH, index=False)
+    print(f"Saved submission to {SUBMISSION_PATH} ({submission.shape})")
 
 
 if __name__ == "__main__":
